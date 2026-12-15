@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Скорость химической реакции: активные столкновения</title>
+<style>
+  body { margin:0; font-family: Arial, sans-serif; background:#f4f7fb; color:#222; }
+  h1 { font-size:20px; margin:12px 16px 6px; }
+  .wrap { display:flex; flex-direction:column; align-items:center; }
+  canvas { background:#fff; border:2px solid #cfd8e3; border-radius:12px; box-shadow:0 4px 14px rgba(0,0,0,.08); }
+  .controls { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:10px 16px; font-size:14px; }
+  .controls input[type=range] { width:160px; vertical-align:middle; }
+  button { padding:6px 12px; border:1px solid #b8c4d6; background:#fff; border-radius:8px; cursor:pointer; }
+  button:hover { background:#eef4ff; }
+  #stats { margin:6px 16px; font-size:15px; }
+  .note { max-width:900px; margin:6px 16px 18px; font-size:13px; color:#555; line-height:1.4; }
+</style>
+</head>
+<body>
+<h1>Теория активных столкновений: A + B → AB</h1>
+<div class="wrap">
+  <canvas id="c" width="900" height="520"></canvas>
+
+  <div class="controls">
+    <label>Порог энергии (отн. скорость):
+      <input id="thr" type="range" min="0.5" max="4" step="0.1" value="2.0">
+      <span id="thrVal">2.0</span>
+    </label>
+
+    <label>Скорость модели:
+      <input id="spd" type="range" min="0.2" max="2" step="0.1" value="1">
+      <span id="spdVal">1.0</span>
+    </label>
+
+    <button id="pause">Пауза</button>
+    <button id="reset">Сброс</button>
+  </div>
+
+  <div id="stats"></div>
+
+  <p class="note">
+    Красные шары — атомы A, синие — атомы B. При столкновении A–B с достаточной
+    относительной скоростью образуется молекула AB — это эффективное столкновение.
+    Если энергии недостаточно, атомы упруго разлетаются — неэффективное столкновение.
+    В упрощённой модели не показана ориентация молекул.
+  </p>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+let particles = [];
+let flashes = [];
+let paused = false;
+let threshold = 2.0;
+let speedScale = 1.0;
+let stats = { total: 0, effective: 0, ineffective: 0, products: 0 };
+
+const colors = { A: '#e74c3c', B: '#3498db' };
+
+function rand(min, max) {
+  return Math.random() * (max - min) + min;
+}
+
+function addParticle(type) {
+  const r = type === 'AB' ? 18 : 12;
+  let x, y, ok = false;
+
+  for (let tries = 0; tries < 1000; tries++) {
+    x = rand(r + 5, W - r - 5);
+    y = rand(r + 5, H - r - 5);
+    ok = true;
+
+    for (const p of particles) {
+      if (Math.hypot(x - p.x, y - p.y) < r + p.r + 2) {
+        ok = false;
+        break;
+      }
+    }
+
+    if (ok) break;
+  }
+
+  if (!ok) return;
+
+  const angle = rand(0, Math.PI * 2);
+  const speed = rand(0.7, 2.2);
+
+  particles.push({
+    x,
+    y,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    r,
+    type,
+    m: type === 'AB' ? 2 : 1,
+    angle: rand(0, Math.PI * 2)
+  });
+}
+
+function reset() {
+  particles = [];
+  flashes = [];
+  stats = { total: 0, effective: 0, ineffective: 0, products: 0 };
+
+  for (let i = 0; i < 10; i++) addParticle('A');
+  for (let i = 0; i < 10; i++) addParticle('B');
+
+  updateStats();
+}
+
+function updateStats() {
+  document.getElementById('stats').innerHTML =
+    `Столкновения A–B: <b>${stats.total}</b> | ` +
+    `эффективные: <b style="color:#27ae60">${stats.effective}</b> | ` +
+    `неэффективные: <b style="color:#e67e22">${stats.ineffective}</b> | ` +
+    `молекул AB: <b>${stats.products}</b>`;
+}
+
+function drawAtom(p) {
+  ctx.save();
+  ctx.translate(p.x, p.y);
+
+  if (p.type === 'AB') {
+    ctx.rotate(p.angle);
+
+    ctx.strokeStyle = '#555';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-8, 0);
+    ctx.lineTo(8, 0);
+    ctx.stroke();
+
+    ctx.fillStyle = colors.A;
+    ctx.beginPath();
+    ctx.arc(-8, 0, 9, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 11px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('A', -8, 0);
+
+    ctx.fillStyle = colors.B;
+    ctx.beginPath();
+    ctx.arc(8, 0, 9, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#fff';
+    ctx.fillText('B', 8, 0);
+  } else {
+    ctx.fillStyle = colors[p.type];
+    ctx.beginPath();
+    ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 14px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(p.type, 0, 0);
+  }
+
+  ctx.restore();
+}
+
+function draw() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#ffffff');
+  g.addColorStop(1, '#f7faff');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  for (const f of flashes) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, f.life);
+    ctx.fillStyle = f.color;
+    ctx.font = 'bold 13px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText(f.text, f.x, f.y - (1 - f.life) * 30);
+    ctx.restore();
+  }
+
+  for (const p of particles) drawAtom(p);
+}
+
+function elasticCollision(a, b, nx, ny, dot) {
+  // n направлен от a к b; dot = (v_b - v_a)·n < 0 при сближении
+  const dot2 = -dot;
+  const m1 = a.m, m2 = b.m;
+
+  const f1 = 2 * m2 / (m1 + m2) * dot2;
+  const f2 = 2 * m1 / (m1 + m2) * dot2;
+
+  a.vx -= f1 * nx;
+  a.vy -= f1 * ny;
+
+  b.vx += f2 * nx;
+  b.vy += f2 * ny;
+}
+
+function separate(a, b, nx, ny, minDist) {
+  const dist = Math.hypot(b.x - a.x, b.y - a.y);
+  const overlap = minDist - dist;
+
+  if (overlap > 0) {
+    a.x -= nx * overlap / 2;
+    a.y -= ny * overlap / 2;
+    b.x += nx * overlap / 2;
+    b.y += ny * overlap / 2;
+  }
+}
+
+function update(dt) {
+  const step = dt * speedScale;
+
+  for (const p of particles) {
+    p.x += p.vx * step;
+    p.y += p.vy * step;
+    if (p.type === 'AB') p.angle += 0.02 * step;
+  }
+
+  for (const p of particles) {
+    if (p.x < p.r) { p.x = p.r; p.vx = Math.abs(p.vx); }
+    if (p.x > W - p.r) { p.x = W - p.r; p.vx = -Math.abs(p.vx); }
+    if (p.y < p.r) { p.y = p.r; p.vy = Math.abs(p.vy); }
+    if (p.y > H - p.r) { p.y = H - p.r; p.vy = -Math.abs(p.vy); }
+  }
+
+  const addProducts = [];
+
+  for (let i = 0; i < particles.length; i++) {
+    const a = particles[i];
+    if (a.remove) continue;
+
+    for (let j = i + 1; j < particles.length; j++) {
+      const b = particles[j];
+      if (b.remove) continue;
+
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy);
+      const minDist = a.r + b.r;
+
+      if (dist < minDist && dist > 0) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+
+        const rvx = b.vx - a.vx;
+        const rvy = b.vy - a.vy;
+        const dot = rvx * nx + rvy * ny;
+
+        // сближаются, если dot < 0
+        if (dot >= 0) continue;
+
+        const pairTypes =
+          (a.type === 'A' && b.type === 'B') ||
+          (a.type === 'B' && b.type === 'A');
+
+        if (pairTypes) {
+          stats.total++;
+          const relSpeed = Math.hypot(rvx, rvy);
+
+          if (relSpeed > threshold) {
+            stats.effective++;
+            stats.products++;
+
+            const mx = (a.x + b.x) / 2;
+            const my = (a.y + b.y) / 2;
+            const vx = (a.vx * a.m + b.vx * b.m) / (a.m + b.m);
+            const vy = (a.vy * a.m + b.vy * b.m) / (a.m + b.m);
+
+            addProducts.push({
+              x: mx,
+              y: my,
+              vx,
+              vy,
+              r: 18,
+              type: 'AB',
+              m: 2,
+              angle: Math.atan2(vy, vx)
+            });
+
+            a.remove = true;
+            b.remove = true;
+
+            flashes.push({
+              x: mx,
+              y: my,
+              text: 'эффективно!',
+              color: '#27ae60',
+              life: 1
+            });
+
+            break;
+          } else {
+            stats.ineffective++;
+
+            flashes.push({
+              x: (a.x + b.x) / 2,
+              y: (a.y + b.y) / 2,
+              text: 'неэффективно',
+              color: '#e67e22',
+              life: 1
+            });
+
+            elasticCollision(a, b, nx, ny, dot);
+            separate(a, b, nx, ny, minDist);
+          }
+        } else {
+          elasticCollision(a, b, nx, ny, dot);
+          separate(a, b, nx, ny, minDist);
+        }
+      }
+    }
+  }
+
+  if (addProducts.length) {
+    particles = particles.filter(p => !p.remove);
+    particles.push(...addProducts);
+  } else {
+    particles = particles.filter(p => !p.remove);
+  }
+
+  for (let k = flashes.length - 1; k >= 0; k--) {
+    flashes[k].life -= 0.02 * step;
+    if (flashes[k].life <= 0) flashes.splice(k, 1);
+  }
+}
+
+let lastTime = performance.now();
+
+function loop(now) {
+  const dt = Math.min((now - lastTime) / 16.666, 2);
+  lastTime = now;
+
+  if (!paused) {
+    update(dt);
+    updateStats();
+  }
+
+  draw();
+  requestAnimationFrame(loop);
+}
+
+document.getElementById('thr').addEventListener('input', e => {
+  threshold = parseFloat(e.target.value);
+  document.getElementById('thrVal').textContent = threshold.toFixed(1);
+});
+
+document.getElementById('spd').addEventListener('input', e => {
+  speedScale = parseFloat(e.target.value);
+  document.getElementById('spdVal').textContent = speedScale.toFixed(1);
+});
+
+document.getElementById('pause').addEventListener('click', e => {
+  paused = !paused;
+  e.target.textContent = paused ? 'Продолжить' : 'Пауза';
+});
+
+document.getElementById('reset').addEventListener('click', reset);
+
+reset();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
